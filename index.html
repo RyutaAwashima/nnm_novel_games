@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WebGL 3D サンプル</title>
+  <title>キャラクター名鑑</title>
   <style>
     body {
       margin: 0;
@@ -16,13 +16,67 @@
     }
 
     main {
-      width: min(90vw, 720px);
+      width: min(90vw, 1100px);
       padding: 2rem 0;
     }
 
+    h1, h2, h3 { line-height: 1.3; }
+    a { color: #a8d7ff; }
+    button, input, textarea { font: inherit; }
+    button {
+      padding: 0.55rem 0.9rem;
+      border: 1px solid #778ca9;
+      border-radius: 0.4rem;
+      background: #263b58;
+      color: inherit;
+      cursor: pointer;
+    }
+    button:hover { background: #365377; }
+    button[aria-pressed="true"] { border-color: #b6dcff; background: #486b92; }
+    button:disabled { cursor: not-allowed; opacity: 0.5; }
+    input, textarea {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 0.6rem;
+      border: 1px solid #778ca9;
+      border-radius: 0.4rem;
+      background: #101725;
+      color: inherit;
+    }
+    input[type="file"] { padding: 0.4rem; }
+    textarea { min-height: 8rem; resize: vertical; }
+    label { display: grid; gap: 0.4rem; margin: 1rem 0; }
+    section, details {
+      margin: 1.5rem 0;
+      padding: 1.2rem;
+      border: 1px solid #40536d;
+      border-radius: 0.7rem;
+      background: #1b2940;
+    }
+    details summary { cursor: pointer; font-size: 1.2rem; font-weight: bold; }
+    .actions, .index { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .card { padding: 1rem; border: 1px solid #40536d; border-radius: 0.5rem; }
+    .card img, #image-preview {
+      display: block;
+      width: 100%;
+      max-height: 260px;
+      object-fit: contain;
+      background: #101725;
+    }
+    .card p { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .hint { color: #c4d2e6; }
+    .message { color: #ffd59b; white-space: pre-wrap; }
+    #image-preview { max-width: 240px; }
     canvas {
       display: block;
       width: 100%;
+      max-width: 720px;
       aspect-ratio: 4 / 3;
       background: #1b2940;
     }
@@ -30,11 +84,61 @@
 </head>
 <body>
   <main>
-    <h1>WebGL 3D サンプル</h1>
-    <p>WebGL を使って立方体を描画しています。</p>
-    <canvas id="scene" aria-label="回転するカラフルな立方体"></canvas>
-    <p id="error" role="alert" hidden></p>
+    <h1>キャラクター名鑑</h1>
+    <p>キャラクターを探したり、名鑑の下書きを作成したりできます。</p>
+    <p id="status" class="message" role="status" aria-live="polite">公開データを読み込んでいます。</p>
+    <p id="load-error" class="message" role="alert" hidden></p>
+
+    <section aria-labelledby="catalog-title">
+      <h2 id="catalog-title">名鑑</h2>
+      <p id="catalog-mode" class="hint">公開データを表示</p>
+      <label>名前・読み・説明で検索
+        <input id="search" type="search" placeholder="キーワードを入力">
+      </label>
+      <nav id="index" class="index" aria-label="読みの索引"></nav>
+      <p id="catalog-count"></p>
+      <div id="cards" class="cards"></div>
+    </section>
+
+    <details id="editor">
+      <summary>名鑑を編集・JSON を出力</summary>
+      <p class="hint">変更はこのブラウザー内の下書きです。公開するには JSON と画像をリポジトリに取り込む必要があります。再読み込み前に JSON を保存してください。</p>
+      <div class="actions">
+        <button id="new-character" type="button">新しいキャラクター</button>
+        <button id="export" type="button">JSON をダウンロード</button>
+      </div>
+      <label>既存の JSON を読み込む（現在の下書きを置き換えます）
+        <input id="import" type="file" accept=".json,application/json">
+      </label>
+      <form id="character-form">
+        <h3 id="form-title">新しいキャラクター</h3>
+        <label>名前 <input id="name" required maxlength="100"></label>
+        <label>読み（索引・並び順に使用） <input id="reading" required maxlength="100" placeholder="例：さくら"></label>
+        <label>説明 <textarea id="description" maxlength="10000"></textarea></label>
+        <label>画像の保存先（任意）
+          <input id="image-path" placeholder="例：images/sakura.png">
+        </label>
+        <label>手元の画像を選択（プレビューと保存先の入力）
+          <input id="image-file" type="file" accept="image/*">
+        </label>
+        <p class="hint">画像は JSON に含まれません。選択した画像は別途、表示された保存先に追加してください。同名ファイルの上書きに注意してください。</p>
+        <img id="image-preview" alt="選択した画像のプレビュー" hidden>
+        <p id="form-error" class="message" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit">下書きに保存</button>
+          <button id="cancel-edit" type="button">入力をクリア</button>
+        </div>
+      </form>
+    </details>
+
+    <details>
+      <summary>WebGL 3D サンプル</summary>
+      <p>WebGL を使って立方体を描画しています。</p>
+      <canvas id="scene" aria-label="回転するカラフルな立方体"></canvas>
+      <p id="error" role="alert" hidden></p>
+    </details>
   </main>
+  <script src="catalog.js" defer></script>
   <script>
     const canvas = document.querySelector("#scene");
     const error = document.querySelector("#error");
