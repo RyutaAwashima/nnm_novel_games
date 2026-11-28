@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebGL 3D サンプル</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #101725;
+      color: #eef4ff;
+      font-family: system-ui, sans-serif;
+    }
+
+    main {
+      width: min(90vw, 720px);
+      padding: 2rem 0;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #1b2940;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>WebGL 3D サンプル</h1>
+    <p>WebGL を使って立方体を描画しています。</p>
+    <canvas id="scene" aria-label="回転するカラフルな立方体"></canvas>
+    <p id="error" role="alert" hidden></p>
+  </main>
+  <script>
+    const canvas = document.querySelector("#scene");
+    const error = document.querySelector("#error");
+    const gl = canvas.getContext("webgl");
+
+    function showError(message) {
+      error.textContent = message;
+      error.hidden = false;
+      console.error(message);
+    }
+
+    function createShader(type, source) {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error("シェーダーを作成できませんでした。");
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const message = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error(`シェーダーのコンパイルに失敗しました: ${message}`);
+      }
+      return shader;
+    }
+
+    function start() {
+      const vertexShader = createShader(gl.VERTEX_SHADER, `
+        attribute vec3 position;
+        attribute vec3 color;
+        uniform float angle;
+        uniform float aspect;
+        varying vec3 vColor;
+
+        void main() {
+          float c = cos(angle);
+          float s = sin(angle);
+          vec3 rotated = vec3(c * position.x + s * position.z, position.y,
+                              -s * position.x + c * position.z);
+          float tilt = 0.4;
+          rotated = vec3(rotated.x, cos(tilt) * rotated.y - sin(tilt) * rotated.z,
+                         sin(tilt) * rotated.y + cos(tilt) * rotated.z);
+          float depth = 4.0 - rotated.z;
+          gl_Position = vec4(rotated.x * 1.5 / aspect, rotated.y * 1.5,
+                             depth * 1.002 - 0.2, depth);
+          vColor = color;
+        }
+      `);
+      const fragmentShader = createShader(gl.FRAGMENT_SHADER, `
+        precision mediump float;
+        varying vec3 vColor;
+        void main() {
+          gl_FragColor = vec4(vColor, 1.0);
+        }
+      `);
+      const program = gl.createProgram();
+      if (!program) throw new Error("WebGL プログラムを作成できませんでした。");
+      gl.attachShader(program, vertexShader);
+      gl.attachShader(program, fragmentShader);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        throw new Error(`WebGL プログラムのリンクに失敗しました: ${gl.getProgramInfoLog(program)}`);
+      }
+      gl.useProgram(program);
+
+      const vertices = new Float32Array([
+        -1, -1, -1, 0.3, 0.5, 1.0,
+         1, -1, -1, 0.8, 0.3, 1.0,
+         1,  1, -1, 1.0, 0.5, 0.5,
+        -1,  1, -1, 0.3, 0.9, 0.9,
+        -1, -1,  1, 0.2, 0.7, 0.9,
+         1, -1,  1, 0.9, 0.4, 0.7,
+         1,  1,  1, 1.0, 0.8, 0.3,
+        -1,  1,  1, 0.4, 0.9, 0.5
+      ]);
+      const indices = new Uint16Array([
+        0, 1, 2, 0, 2, 3,
+        4, 6, 5, 4, 7, 6,
+        0, 4, 5, 0, 5, 1,
+        3, 2, 6, 3, 6, 7,
+        0, 3, 7, 0, 7, 4,
+        1, 5, 6, 1, 6, 2
+      ]);
+      const vertexBuffer = gl.createBuffer();
+      const indexBuffer = gl.createBuffer();
+      if (!vertexBuffer || !indexBuffer) throw new Error("描画用バッファーを作成できませんでした。");
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+      const position = gl.getAttribLocation(program, "position");
+      const color = gl.getAttribLocation(program, "color");
+      gl.enableVertexAttribArray(position);
+      gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(color);
+      gl.vertexAttribPointer(color, 3, gl.FLOAT, false, 24, 12);
+      const angle = gl.getUniformLocation(program, "angle");
+      const aspect = gl.getUniformLocation(program, "aspect");
+      gl.enable(gl.DEPTH_TEST);
+      gl.clearColor(0.106, 0.161, 0.251, 1);
+
+      function draw(time) {
+        const width = Math.max(1, Math.round(canvas.clientWidth * window.devicePixelRatio));
+        const height = Math.max(1, Math.round(canvas.clientHeight * window.devicePixelRatio));
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        gl.viewport(0, 0, width, height);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.uniform1f(angle, time * 0.001);
+        gl.uniform1f(aspect, width / height);
+        gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+    }
+
+    if (!gl) {
+      showError("WebGL を利用できません。対応ブラウザーと設定を確認してください。");
+    } else {
+      try {
+        start();
+      } catch (cause) {
+        showError(`描画を開始できませんでした: ${cause.message}`);
+      }
+    }
+  </script>
+</body>
+</html>
