@@ -36,18 +36,29 @@
     return data.characters.map((character, index) => {
       const keys = ["name", "reading", "description", "image"];
       if (!character || typeof character !== "object" || Array.isArray(character) ||
-          Object.keys(character).some((key) => !keys.includes(key)) ||
+          Object.keys(character).some((key) => ![...keys, "aliases"].includes(key)) ||
           keys.some((key) => typeof character[key] !== "string") ||
           !character.name.trim() || !character.reading.trim() ||
           character.name.length > 100 || character.reading.length > 100 ||
-          character.description.length > 10000 || !validImagePath(character.image)) {
+          character.description.length > 10000 || !validImagePath(character.image) ||
+          ("aliases" in character && (!Array.isArray(character.aliases) ||
+            character.aliases.some((alias) =>
+              !alias || typeof alias !== "object" || Array.isArray(alias) ||
+              Object.keys(alias).some((key) => !["name", "reading"].includes(key)) ||
+              typeof alias.name !== "string" || typeof alias.reading !== "string" ||
+              !alias.name.trim() || !alias.reading.trim() ||
+              alias.name.length > 100 || alias.reading.length > 100)))) {
         throw new Error(`${index + 1} 件目のデータが不正です。名前・読み・説明・画像パスを確認してください。`);
       }
       return {
         name: character.name,
         reading: character.reading,
         description: character.description,
-        image: character.image
+        image: character.image,
+        aliases: (character.aliases || []).map((alias) => ({
+          name: alias.name,
+          reading: alias.reading
+        }))
       };
     });
   }
@@ -70,7 +81,9 @@
     const query = $("#search").value.trim().toLocaleLowerCase("ja");
     const sorted = [...characters].sort((a, b) =>
       a.reading.localeCompare(b.reading, "ja") || a.name.localeCompare(b.name, "ja"));
-    const initials = [...new Set(sorted.map((character) => initial(character.reading)))];
+    const initials = [...new Set(sorted.flatMap((character) =>
+      [character.reading, ...character.aliases.map((alias) => alias.reading)].map(initial)))]
+      .sort((a, b) => a.localeCompare(b, "ja"));
     if (indexFilter && !initials.includes(indexFilter)) indexFilter = "";
     const nav = $("#index");
     nav.replaceChildren();
@@ -86,8 +99,10 @@
     }
 
     const visible = sorted.filter((character) =>
-      (!indexFilter || initial(character.reading) === indexFilter) &&
-      [character.name, character.reading, character.description]
+      (!indexFilter || [character.reading, ...character.aliases.map((alias) => alias.reading)]
+        .some((reading) => initial(reading) === indexFilter)) &&
+      [character.name, character.reading, character.description,
+        ...character.aliases.flatMap((alias) => [alias.name, alias.reading])]
         .some((value) => value.toLocaleLowerCase("ja").includes(query)));
     $("#catalog-mode").textContent = previewing ? "下書きのプレビュー（未公開）" : "公開データを表示";
     $("#catalog-count").textContent = `${visible.length} 件 / 全 ${characters.length} 件`;
@@ -104,8 +119,11 @@
         image.src = previews.get(character) || character.image;
         card.append(image);
       }
-      card.append(element("h3", character.name), element("p", character.reading, "hint"),
-        element("p", character.description || "説明はまだありません。"));
+      card.append(element("h3", character.name), element("p", character.reading, "hint"));
+      for (const alias of character.aliases) {
+        card.append(element("p", `別の名前: ${alias.name}（${alias.reading}）`, "hint"));
+      }
+      card.append(element("p", character.description || "説明はまだありません。"));
       const actions = element("div", undefined, "actions");
       const edit = element("button", "編集");
       edit.type = "button";
@@ -135,11 +153,41 @@
     previews.delete(character);
   }
 
+  function addName(alias = { name: "", reading: "" }) {
+    const group = element("fieldset");
+    const legend = element("legend", "追加の名前");
+    const nameLabel = element("label", "名前");
+    const name = element("input");
+    name.className = "additional-name";
+    name.required = true;
+    name.maxLength = 100;
+    name.value = alias.name;
+    nameLabel.append(name);
+    const readingLabel = element("label", "読み");
+    const reading = element("input");
+    reading.className = "additional-reading";
+    reading.required = true;
+    reading.maxLength = 100;
+    reading.value = alias.reading;
+    readingLabel.append(reading);
+    const remove = element("button", "この名前を削除");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      if ((name.value || reading.value) && !confirm("この名前と読みを削除しますか？")) return;
+      group.remove();
+      formChanged = true;
+    });
+    group.append(legend, nameLabel, readingLabel, remove);
+    $("#additional-names").append(group);
+    return name;
+  }
+
   function resetForm() {
     if (selectedPreview) URL.revokeObjectURL(selectedPreview);
     selectedPreview = null;
     editing = null;
     form.reset();
+    $("#additional-names").replaceChildren();
     imagePreview.hidden = true;
     imagePreview.removeAttribute("src");
     formError.hidden = true;
@@ -156,6 +204,7 @@
     resetForm();
     editing = character;
     for (const key of Object.keys(fields)) fields[key].value = character[key];
+    for (const alias of character.aliases) addName(alias);
     const source = previews.get(character) || character.image;
     if (source) {
       imagePreview.src = source;
@@ -174,6 +223,10 @@
   }
 
   form.addEventListener("input", () => { formChanged = true; });
+  $("#add-name").addEventListener("click", () => {
+    formChanged = true;
+    addName().focus();
+  });
   imageFile.addEventListener("change", () => {
     if (selectedPreview) URL.revokeObjectURL(selectedPreview);
     selectedPreview = null;
@@ -207,11 +260,16 @@
       name: fields.name.value.trim(),
       reading: fields.reading.value.trim(),
       description: fields.description.value,
-      image: fields.image.value.trim()
+      image: fields.image.value.trim(),
+      aliases: [...$("#additional-names").children].map((group) => ({
+        name: group.querySelector(".additional-name").value.trim(),
+        reading: group.querySelector(".additional-reading").value.trim()
+      }))
     };
     if (!character.name || !character.reading || !validImagePath(character.image) ||
+        character.aliases.some((alias) => !alias.name || !alias.reading) ||
         (selectedPreview && !character.image)) {
-      formError.textContent = "名前と読みを入力し、画像の保存先は images/ から始まる相対パスにしてください。";
+      formError.textContent = "すべての名前と読みを入力し、画像の保存先は images/ から始まる相対パスにしてください。";
       formError.hidden = false;
       return;
     }

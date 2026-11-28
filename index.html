@@ -105,8 +105,10 @@
       </label>
       <form id="character-form">
         <h3 id="form-title">新しいキャラクター</h3>
-        <label>名前 <input id="name" required maxlength="100"></label>
-        <label>読み（索引・並び順に使用） <input id="reading" required maxlength="100" placeholder="例：さくら"></label>
+        <label>代表の名前 <input id="name" required maxlength="100"></label>
+        <label>代表の名前の読み（並び順に使用） <input id="reading" required maxlength="100" placeholder="例：さくら"></label>
+        <div id="additional-names"></div>
+        <button id="add-name" type="button">名前を追加</button>
         <label>説明 <textarea id="description" maxlength="10000"></textarea></label>
         <label>画像の保存先（任意）
           <input id="image-path" placeholder="例：images/sakura.png">
